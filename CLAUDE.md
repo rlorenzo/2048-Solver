@@ -36,7 +36,8 @@ src/
 ├── ai/
 │   ├── bitboard.js      # 4×uint16 bitboard, precomputed slide tables
 │   ├── heuristics.js    # 65536-entry row score lookup
-│   ├── expectimax.js    # Depth-limited search with transposition cache
+│   ├── expectimax.js    # Depth-limited search, no allocation per node
+│   ├── cache.js         # Transposition cache (typed-array hash table)
 │   └── worker.js        # Web Worker wrapper
 ├── ui/                  # Factory-function renderers (no framework)
 │   ├── board.js         # Grid + tile overlay animations

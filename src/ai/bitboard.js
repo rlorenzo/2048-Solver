@@ -8,6 +8,9 @@
 // All moves reduce to a row-slide operation, applied via precomputed lookup
 // tables. UP/DOWN do the column equivalent by extracting columns into row-
 // sized integers, looking up the slide, then scattering back.
+//
+// The search itself (expectimax.js) passes the four rows as plain numbers and
+// uses the tables directly, because allocating a board per move is slow.
 
 import { DIR } from "../game/constants.js";
 
@@ -43,8 +46,8 @@ function slideLeft(cells) {
 }
 
 // --- Precompute row transition tables (65536 entries each).
-const ROW_LEFT = new Uint16Array(65536);
-const ROW_RIGHT = new Uint16Array(65536);
+export const ROW_LEFT = new Uint16Array(65536);
+export const ROW_RIGHT = new Uint16Array(65536);
 const ROW_LEFT_SCORE = new Float64Array(65536);
 const ROW_RIGHT_SCORE = new Float64Array(65536);
 
@@ -71,17 +74,22 @@ for (let r = 0; r < 65536; r++) {
   ROW_RIGHT_SCORE[r] = ROW_LEFT_SCORE[rev];
 }
 
+// Column of a board given as four rows, packed like a row: the cell of row i
+// lands at nibble offset 4i. `shift` is the column's bit offset (0, 4, 8, 12).
+export function columnAt(r0, r1, r2, r3, shift) {
+  return (
+    ((r0 >> shift) & 0xf) |
+    (((r1 >> shift) & 0xf) << 4) |
+    (((r2 >> shift) & 0xf) << 8) |
+    (((r3 >> shift) & 0xf) << 12)
+  );
+}
+
 // --- Transpose: rows ↔ columns. Treats the board as a 4x4 nibble grid.
 export function transpose(board) {
   const out = new Uint16Array(4);
-  // Column c of input (cell bits at offset 4c inside each row) becomes row c
-  // of output (each row-i cell lives at nibble offset 4i).
   for (let c = 0; c < 4; c++) {
-    out[c] =
-      ((board[0] >> (4 * c)) & 0xf) |
-      (((board[1] >> (4 * c)) & 0xf) << 4) |
-      (((board[2] >> (4 * c)) & 0xf) << 8) |
-      (((board[3] >> (4 * c)) & 0xf) << 12);
+    out[c] = columnAt(board[0], board[1], board[2], board[3], 4 * c);
   }
   return out;
 }
@@ -230,10 +238,4 @@ export function toBytes(board) {
     out[i] = getCell(board, i);
   }
   return out;
-}
-
-// Hash a bitboard into a single 64-bit-like key (pair of uint32s, packed into
-// a string). Used for transposition tables.
-export function keyOf(board) {
-  return `${board[0]}|${board[1]}|${board[2]}|${board[3]}`;
 }
