@@ -111,7 +111,8 @@ src/
 ├── ai/
 │   ├── bitboard.js    Fast bitboard repr (4×uint16 rows) + move tables
 │   ├── heuristics.js  Row-lookup evaluate() (65536-entry table)
-│   ├── expectimax.js  Depth-limited expectimax with transposition cache
+│   ├── expectimax.js  Depth-limited expectimax
+│   ├── cache.js       Transposition cache in typed arrays
 │   └── worker.js      Web Worker wrapper (non-blocking AI)
 ├── ui/
 │   ├── board.js       Grid renderer with spawn/merge animations
@@ -141,7 +142,9 @@ Expectimax search on a bitboard representation:
   lookup `evaluate()`.
 - **Search depth**: auto-adaptive (6 → 8 as the board fills up). Users can
   pick a fixed depth 3–7 from the dropdown.
-- **Transposition cache**: memoizes `(board, depth)` within a single search.
+- **Transposition cache**: memoizes `(board, depth)` within a single search, in a
+  hash table with integer keys.
+- **No allocation per node**: the search passes boards as four row numbers.
 - **Runs in a Web Worker** so UI scrubbing and animation stay smooth during
   AI play.
 
@@ -183,6 +186,7 @@ Covers:
 - History tree: cursor, branching, sibling detection, move-path reconstruction
 - URL encoding round-trip on random move sequences up to 1000 moves
 - Heuristic ordering + best-move sanity
+- Recorded engine baseline: 835 searches with their moves and scores
 
 ## Attribution
 
