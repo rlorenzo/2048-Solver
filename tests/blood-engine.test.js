@@ -4,6 +4,7 @@ import { fromBytes } from "../src/ai/bitboard.js";
 import { bestMove } from "../src/ai/expectimax.js";
 import { loadBloodEngine } from "../src/ai/blood/engine.js";
 import baseline from "./fixtures/ai-baseline.json";
+import { expectSameResult } from "./helpers/ai-results.js";
 
 const wasm = readFileSync("src/ai/blood/engine.wasm");
 
@@ -17,6 +18,7 @@ describe("Blood engine", () => {
     expect(WebAssembly.Module.imports(new WebAssembly.Module(wasm))).toEqual([]);
   });
 
+  // Exact on every machine: neither the module nor the recording depends on Math.pow().
   it("returns exactly the recorded JavaScript moves, scores and depths", () => {
     for (const { name, board, depth, expected } of baseline) {
       const { dir, scores, depth: searched } = blood.bestMove(Uint8Array.from(board), depth);
@@ -31,7 +33,7 @@ describe("Blood engine", () => {
 
   it("agrees with the live JavaScript engine on the deepest search", () => {
     const board = Uint8Array.of(8, 7, 6, 5, 4, 3, 2, 1, 1, 2, 3, 0, 0, 0, 1, 0);
-    expect(blood.bestMove(board, 8)).toEqual(bestMove(fromBytes(board), 8));
+    expectSameResult(blood.bestMove(board, 8), bestMove(fromBytes(board), 8), "depth 8");
   });
 
   it("does not carry anything over from an earlier search", () => {
@@ -41,6 +43,6 @@ describe("Blood engine", () => {
     expect(blood.bestMove(board, 4)).toEqual(first);
     // A board with missing cells must not show cells of the previous one.
     const none = new Uint8Array(0);
-    expect(blood.bestMove(none, 2)).toEqual(bestMove(fromBytes(none), 2));
+    expectSameResult(blood.bestMove(none, 2), bestMove(fromBytes(none), 2), "no cells");
   });
 });

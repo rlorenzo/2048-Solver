@@ -1,7 +1,10 @@
+// fallow-ignore-file unused-file -- run by hand, see blood/README.md
 // Records what the JavaScript engine answers for a fixed set of boards, so
 // any other engine (and any later edit to this one) can be held to the same
 // moves and scores. Run only when the JavaScript engine changes on purpose:
 //   node bench/ai/make-baseline.mjs
+// Use the Node version pinned in package.json: Math.pow() rounds differently
+// between versions, which moves scores in their last digits.
 
 import { writeFileSync } from "node:fs";
 import { bestMove } from "../../src/ai/expectimax.js";

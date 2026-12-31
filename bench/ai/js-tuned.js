@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-file -- run by hand, see blood/README.md
 // Benchmark control, not used by the app.
 //
 // The app's engine builds a string for every cache lookup and allocates a new
@@ -28,6 +29,7 @@ function lineScore(cells) {
   let run = 0;
   let left = 0;
   let right = 0;
+  // fallow-ignore-next-line complexity
   cells.forEach((cell, i) => {
     if (cell === 0) {
       empty++;
@@ -73,6 +75,7 @@ function evaluate(a, b, c, d) {
   );
 }
 
+// fallow-ignore-next-line complexity
 function countEmpty(a, b, c, d) {
   let n = 0;
   for (let s = 0; s < 16; s += 4) {
@@ -102,6 +105,7 @@ function allocate(size) {
 }
 allocate(1 << 12);
 
+// fallow-ignore-next-line complexity
 function slotFor(lo, hi, step) {
   let h = Math.imul(lo ^ Math.imul(step, 0x9e3779b1), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 15) ^ hi, 0xc2b2ae35);
@@ -132,6 +136,7 @@ function store(lo, hi, step, value) {
 
 // --- Search
 
+// fallow-ignore-next-line complexity
 export function bestMove(board, userDepth = "auto") {
   steps.fill(0);
   count = 0;
@@ -153,6 +158,7 @@ export function bestMove(board, userDepth = "auto") {
 }
 
 // Score of moving in `dir`, or -Infinity when nothing moves.
+// fallow-ignore-next-line complexity
 function afterMove(a, b, c, d, dir, depth) {
   if (dir === DIR.LEFT || dir === DIR.RIGHT) {
     const table = dir === DIR.LEFT ? LEFT : RIGHT;
@@ -182,6 +188,7 @@ function afterMove(a, b, c, d, dir, depth) {
   );
 }
 
+// fallow-ignore-next-line complexity
 function maxNode(a, b, c, d, depth) {
   if (depth <= 0) return evaluate(a, b, c, d);
   const lo = a | (b << 16);
@@ -198,6 +205,7 @@ function maxNode(a, b, c, d, depth) {
   return best;
 }
 
+// fallow-ignore-next-line complexity
 function chanceNode(a, b, c, d, depth) {
   if (depth <= 0) return evaluate(a, b, c, d);
   const lo = a | (b << 16);

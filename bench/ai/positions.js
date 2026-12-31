@@ -1,3 +1,4 @@
+// fallow-ignore-file unused-file -- run by hand, see blood/README.md
 // Deterministic board positions shared by the baseline fixture and the
 // benchmark. Everything is derived from fixed seeds, so every engine always
 // sees exactly the same boards.

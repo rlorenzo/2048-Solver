@@ -1,7 +1,7 @@
 /// The 2048 move search: a port of src/ai/bitboard.js, heuristics.js and expectimax.js.
 ///
 /// It keeps the JavaScript engine's algorithm step for step (same tables, same order of
-/// additions, same transposition cache rules), so both return the same scores to the last bit.
+/// additions, same transposition cache rules), so both return the same scores.
 /// Differences are noted where they occur.
 namespace solver.ai
 
@@ -15,10 +15,9 @@ pub struct Board { pub rows: [u16; 4] }
 @derive(Copy)
 pub struct Moved { pub board: Board, pub score: f64, pub moved: bool }
 
-/// Directions, numbered as DIR in src/game/constants.js.
+/// Directions, numbered as DIR in src/game/constants.js. The remaining one, 2, is down.
 pub const UP: u32 = 0
 pub const RIGHT: u32 = 1
-pub const DOWN: u32 = 2
 pub const LEFT: u32 = 3
 
 @inline
@@ -94,13 +93,13 @@ priv fn reverse_row(row: u16) -> u16 {
     ((nibble(row, 0) << 12) | (nibble(row, 1) << 8) | (nibble(row, 2) << 4) | nibble(row, 3)).to_u16()
 }
 
-/// `i ** 3.5` for each cell value, as the exact bits V8's Math.pow() gives. Another pow() can
-/// differ in the last bit, which would be enough to change scores.
+/// `i ** 3.5` for each cell value, as the exact bits Math.pow() gives on Node 24 (V8 13.6).
+/// JavaScript leaves the last bit of pow() open, and V8 12.4 rounds six of these differently.
 const POW_SUM_BITS: [u64; 16] = [
-    0x0000000000000000, 0x3ff0000000000000, 0x4026a09e667f3bcc, 0x404761f7b40a80b0,
+    0x0000000000000000, 0x3ff0000000000000, 0x4026a09e667f3bcd, 0x404761f7b40a80b0,
     0x4060000000000000, 0x40717822cdf264ec, 0x408088b7e0e7b3ff, 0x408c5bf10c89ab81,
-    0x4096a09e667f3bcc, 0x40a1160000000000, 0x40a8b48e29793d2e, 0x40b13e6d76edd525,
-    0x40b761f7b40a80b0, 0x40bef1656a3aef1f, 0x40c40d8dcea95666, 0x40c987a8ce394908,
+    0x4096a09e667f3bcd, 0x40a1160000000000, 0x40a8b48e29793d2f, 0x40b13e6d76edd525,
+    0x40b761f7b40a80b0, 0x40bef1656a3aef1f, 0x40c40d8dcea95665, 0x40c987a8ce394909,
 ]
 
 @inline

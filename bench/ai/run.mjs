@@ -1,13 +1,14 @@
+// fallow-ignore-file unused-file -- run by hand, see blood/README.md
 // Compares the AI engines on the same boards at the same depths.
 //   node bench/ai/run.mjs [--samples 11] [--json out.json]
 //
-// Every engine must return identical moves and scores before anything is
-// timed. Engines take turns within each round, so a slow spell on the machine
+// Every engine must return the same moves, and scores equal up to rounding,
+// before anything is timed. Engines take turns within each round, so a slow spell on the machine
 // hits all of them, and each figure is the median over the rounds.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
-import { isDeepStrictEqual, parseArgs } from "node:util";
+import { parseArgs } from "node:util";
 import { fromBytes } from "../../src/ai/bitboard.js";
 import { bestMove } from "../../src/ai/expectimax.js";
 import { loadBloodEngine } from "../../src/ai/blood/engine.js";
@@ -39,12 +40,18 @@ const median = (xs) => {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
 
+// Math.pow() may differ in its last bit between Node versions; see blood/README.md.
+const sameResult = (a, b) =>
+  a.dir === b.dir &&
+  a.depth === b.depth &&
+  a.scores.every((s, d) => s === b.scores[d] || Math.abs(s - b.scores[d]) < 1e-6);
+
 for (const depth of DEPTHS) {
   for (const board of boards) {
     const want = engines.js(board, depth);
     for (const name of names) {
-      if (!isDeepStrictEqual(engines[name](board, depth), want)) {
-        throw new Error(`${name} disagrees with js at depth ${depth} on [${board}]`);
+      if (!sameResult(engines[name](board, depth), want)) {
+        throw new Error(`${name} disagrees with js at depth ${depth} on [${board.join(",")}]`);
       }
     }
   }

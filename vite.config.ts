@@ -13,6 +13,7 @@ export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
-  fmt: {},
+  // Recorded engine answers, one case per line.
+  fmt: { ignorePatterns: ["tests/fixtures/**"] },
   lint: { options: { typeAware: true, typeCheck: true } },
 });
