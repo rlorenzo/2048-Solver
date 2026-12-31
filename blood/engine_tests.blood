@@ -1,0 +1,36 @@
+namespace solver.ai
+
+priv fn board(bytes: [u8; 16]) -> Board { Board.from_bytes(bytes) }
+
+test "bytes above 15 are clamped to a cell" {
+    let b = board([16, 255, 15, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    assert b.rows[0] == 0x0fff
+    assert b.rows[1] == 0x0001
+}
+
+test "transposing twice changes nothing" {
+    let b = board([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0])
+    assert b.transpose() != b
+    assert b.transpose().transpose() == b
+}
+
+test "each pair merges once and scores its new tile" {
+    let t = Tables.new()
+    let m = t.slide(board([1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), LEFT)
+    assert m.moved
+    assert m.score == 8.0
+    assert m.board == board([2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
+test "two largest tiles merge without wrapping to empty" {
+    let t = Tables.new()
+    let m = t.slide(board([15, 0, 0, 0, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), UP)
+    assert m.score == 65536.0
+    assert m.board == board([15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+}
+
+test "a sealed board has no best move" {
+    let e = Engine.new()
+    let best = e.best_move(board([2, 1, 2, 1, 1, 2, 1, 2, 2, 1, 2, 1, 1, 2, 1, 2]), 3)
+    assert best.dir == -1
+}

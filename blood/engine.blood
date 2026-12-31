@@ -1,0 +1,336 @@
+/// The 2048 move search: a port of src/ai/bitboard.js, heuristics.js and expectimax.js.
+///
+/// It keeps the JavaScript engine's algorithm step for step (same tables, same order of
+/// additions, same transposition cache rules), so both return the same scores to the last bit.
+/// Differences are noted where they occur.
+namespace solver.ai
+
+// ── Board ───────────────────────────────────────────────────────────────────────────────────────
+
+/// Four rows of four 4-bit cells. The cell at column `c` sits in bits `4c..4c+4` and holds
+/// log2(tile), 0 when empty.
+@derive(Copy, Eq)
+pub struct Board { pub rows: [u16; 4] }
+
+@derive(Copy)
+pub struct Moved { pub board: Board, pub score: f64, pub moved: bool }
+
+/// Directions, numbered as DIR in src/game/constants.js.
+pub const UP: u32 = 0
+pub const RIGHT: u32 = 1
+pub const DOWN: u32 = 2
+pub const LEFT: u32 = 3
+
+@inline
+priv fn nibble(row: u16, col: u32) -> u32 { (row.to_u32() >> (4 * col)) & 0xf }
+
+/// Packs 16 log2 values. Values above 15 don't fit in a cell and are clamped, as in fromBytes().
+pub fn Board.from_bytes(bytes: [u8]) -> Board requires bytes.len() == 16 {
+    let rows: [u16; 4] = [0; 4]
+    for i in 0..4 {
+        let row: u32 = 0
+        for c in 0..4 {
+            let v = std.num.min(bytes[i * 4 + c].to_u32(), 0xf)
+            row |= v << (4 * c.to_u32())
+        }
+        rows[i] = row.to_u16()
+    }
+    Board { rows }
+}
+
+/// Column `c`, packed like a row.
+@inline
+priv fn Board.column(b: Board, c: u32) -> u16 {
+    (nibble(b.rows[0], c)
+        | (nibble(b.rows[1], c) << 4)
+        | (nibble(b.rows[2], c) << 8)
+        | (nibble(b.rows[3], c) << 12)).to_u16()
+}
+
+@inline
+pub fn Board.transpose(b: Board) -> Board {
+    Board { rows: [b.column(0), b.column(1), b.column(2), b.column(3)] }
+}
+
+pub fn Board.count_empty(b: Board) -> u32 {
+    let n: u32 = 0
+    for i in 0..4 {
+        for c in 0..4 {
+            if nibble(b.rows[i], c.to_u32()) == 0 { n += 1 }
+        }
+    }
+    n
+}
+
+// ── Row tables ──────────────────────────────────────────────────────────────────────────────────
+
+const ROWS: u64 = 65536
+
+/// Slides one row toward column 0, merging each equal pair once. A merge of two 15s stays 15
+/// because a cell can't hold 16, while the score still counts the real tile.
+priv fn slide_left(row: u16) -> (u16, f64) {
+    let out: [u32; 4] = [0; 4]
+    let score: u64 = 0
+    let idx: u64 = 0
+    let prev: u32 = 0
+    for i in 0..4 {
+        let v = nibble(row, i.to_u32())
+        if v == 0 { continue }
+        if prev == v {
+            out[idx - 1] = std.num.min(v + 1, 0xf)
+            score += 1u64 << (v + 1).to_u64()
+            prev = 0
+        } else {
+            out[idx] = v
+            prev = v
+            idx += 1
+        }
+    }
+    let packed = out[0] | (out[1] << 4) | (out[2] << 8) | (out[3] << 12)
+    (packed.to_u16(), score.to_f64())
+}
+
+priv fn reverse_row(row: u16) -> u16 {
+    ((nibble(row, 0) << 12) | (nibble(row, 1) << 8) | (nibble(row, 2) << 4) | nibble(row, 3)).to_u16()
+}
+
+/// `i ** 3.5` for each cell value, as the exact bits V8's Math.pow() gives. Another pow() can
+/// differ in the last bit, which would be enough to change scores.
+const POW_SUM_BITS: [u64; 16] = [
+    0x0000000000000000, 0x3ff0000000000000, 0x4026a09e667f3bcc, 0x404761f7b40a80b0,
+    0x4060000000000000, 0x40717822cdf264ec, 0x408088b7e0e7b3ff, 0x408c5bf10c89ab81,
+    0x4096a09e667f3bcc, 0x40a1160000000000, 0x40a8b48e29793d2e, 0x40b13e6d76edd525,
+    0x40b761f7b40a80b0, 0x40bef1656a3aef1f, 0x40c40d8dcea95666, 0x40c987a8ce394908,
+]
+
+@inline
+priv fn pow_mono(cell: u32) -> f64 { (cell * cell * cell * cell).to_f64() }
+
+/// How good one row or column looks: empty cells and merges are worth points, broken order and
+/// large tiles cost points. See computeLineScore() in src/ai/heuristics.js.
+priv fn line_score(row: u16) -> f64 {
+    let empty: u32 = 0
+    let merges: u32 = 0
+    let sum: f64 = 0.0
+    let prev: u32 = 0
+    let counter: u32 = 0
+    for i in 0..4 {
+        let r = nibble(row, i.to_u32())
+        if r == 0 {
+            empty += 1
+        } else {
+            sum += std.f64.from_bits(POW_SUM_BITS[r.to_u64()])
+            if r == prev {
+                counter += 1
+            } else if counter > 0 {
+                merges += 1 + counter
+                counter = 0
+            }
+            prev = r
+        }
+    }
+    if counter > 0 { merges += 1 + counter }
+
+    let mono_left: f64 = 0.0
+    let mono_right: f64 = 0.0
+    for i in 1..4 {
+        let a = nibble(row, (i - 1).to_u32())
+        let b = nibble(row, i.to_u32())
+        if a > b {
+            mono_left += pow_mono(a) - pow_mono(b)
+        } else {
+            mono_right += pow_mono(b) - pow_mono(a)
+        }
+    }
+    let mono = if mono_left < mono_right { mono_left } else { mono_right }
+
+    200000.0 + 270.0 * empty.to_f64() + 700.0 * merges.to_f64() - 47.0 * mono - 11.0 * sum
+}
+
+/// One entry per possible row. Built once, when the engine is created.
+pub struct Tables {
+    left: Vec<u16>
+    right: Vec<u16>
+    left_score: Vec<f64>
+    right_score: Vec<f64>
+    row_score: Vec<f64>
+}
+
+pub fn Tables.new() -> Tables {
+    let left: Vec<u16> = Vec.with_capacity(ROWS)
+    let right: Vec<u16> = Vec.with_capacity(ROWS)
+    let left_score: Vec<f64> = Vec.with_capacity(ROWS)
+    let right_score: Vec<f64> = Vec.with_capacity(ROWS)
+    let row_score: Vec<f64> = Vec.with_capacity(ROWS)
+    for r in 0..ROWS {
+        let (slid, score) = slide_left(r.to_u16())
+        left.push(slid)
+        left_score.push(score)
+        row_score.push(line_score(r.to_u16()))
+    }
+    for r in 0..ROWS {
+        let rev = reverse_row(r.to_u16()).to_u64()
+        right.push(reverse_row(left[rev]))
+        right_score.push(left_score[rev])
+    }
+    Tables { left, right, left_score, right_score, row_score }
+}
+
+// ── Moves and evaluation ────────────────────────────────────────────────────────────────────────
+
+@inline
+priv fn slide_rows(b: Board, to: [u16], score: [f64]) -> Moved {
+    let out: [u16; 4] = [0; 4]
+    let total: f64 = 0.0
+    let moved = false
+    for i in 0..4 {
+        let r = b.rows[i]
+        let nr = to[r.to_u64()]
+        out[i] = nr
+        if nr != r { moved = true }
+        total += score[r.to_u64()]
+    }
+    Moved { board: Board { rows: out }, score: total, moved }
+}
+
+/// Up and down slide the transposed board left and right, then transpose back.
+pub fn Tables.slide(t: Tables, b: Board, dir: u32) -> Moved requires dir < 4 {
+    if dir == LEFT { return slide_rows(b, t.left, t.left_score) }
+    if dir == RIGHT { return slide_rows(b, t.right, t.right_score) }
+    let flipped = b.transpose()
+    let m = if dir == UP {
+        slide_rows(flipped, t.left, t.left_score)
+    } else {
+        slide_rows(flipped, t.right, t.right_score)
+    }
+    Moved { board: m.board.transpose(), score: m.score, moved: m.moved }
+}
+
+/// The sum of all row and column scores, added in the same order as evaluate() in heuristics.js.
+@inline
+pub fn Tables.evaluate(t: Tables, b: Board) -> f64 {
+    let s: [f64] = t.row_score
+    s[b.rows[0].to_u64()]
+        + s[b.rows[1].to_u64()]
+        + s[b.rows[2].to_u64()]
+        + s[b.rows[3].to_u64()]
+        + s[b.column(0).to_u64()]
+        + s[b.column(1).to_u64()]
+        + s[b.column(2).to_u64()]
+        + s[b.column(3).to_u64()]
+}
+
+// ── Search ──────────────────────────────────────────────────────────────────────────────────────
+
+/// What the cache is keyed by. The JavaScript engine joins the same three parts into a string.
+@derive(Copy, Eq, Hash)
+pub struct Node { cells: u64, step: u32 }
+
+@inline
+priv fn Node.of(b: Board, depth: i32, chance: bool) -> Node {
+    let cells = b.rows[0].to_u64()
+        | (b.rows[1].to_u64() << 16)
+        | (b.rows[2].to_u64() << 32)
+        | (b.rows[3].to_u64() << 48)
+    Node { cells, step: depth.to_u32() * 2 + (if chance { 1 } else { 0 }) }
+}
+
+pub struct Engine { tables: Tables, cache: Map<Node, f64> }
+
+pub fn Engine.new() -> Engine { Engine { tables: Tables.new(), cache: Map.new() } }
+
+@derive(Copy)
+pub struct Best { pub dir: i32, pub scores: [f64; 4] }
+
+/// Deeper when the board is crowded, as adaptiveDepth() in expectimax.js.
+pub fn adaptive_depth(b: Board) -> i32 {
+    let empties = b.count_empty()
+    if empties <= 3 { 8 } else if empties <= 6 { 7 } else { 6 }
+}
+
+/// Scores each direction `depth` plies deep. `dir` is -1 when no direction moves.
+pub fn Engine.best_move(mut e: Engine, b: Board, depth: i32) -> Best {
+    // The JavaScript engine makes a new Map per search. Clearing gives the same empty cache and
+    // keeps the memory.
+    e.cache.clear()
+    let best = std.f64.NEG_INFINITY
+    let dir: i32 = -1
+    let scores: [f64; 4] = [std.f64.NEG_INFINITY; 4]
+    for d in 0..4 {
+        let m = e.tables.slide(b, d.to_u32())
+        if !m.moved { continue }
+        let s = chance_node(e.tables, mut e.cache, m.board, depth - 1)
+        scores[d] = s
+        if s > best {
+            best = s
+            dir = d.to_i32()
+        }
+    }
+    Best { dir, scores }
+}
+
+priv fn max_node(t: Tables, mut cache: Map<Node, f64>, b: Board, depth: i32) -> f64 {
+    if depth <= 0 { return t.evaluate(b) }
+    let key = Node.of(b, depth, false)
+    if cache.get_view(key) is .Some(hit) { return hit }
+
+    let best = std.f64.NEG_INFINITY
+    for d in 0..4 {
+        let m = t.slide(b, d.to_u32())
+        if !m.moved { continue }
+        let s = chance_node(t, mut cache, m.board, depth - 1)
+        if s > best { best = s }
+    }
+    if best == std.f64.NEG_INFINITY { best = t.evaluate(b) }
+    cache.insert(key, best)
+    best
+}
+
+priv fn chance_node(t: Tables, mut cache: Map<Node, f64>, b: Board, depth: i32) -> f64 {
+    if depth <= 0 { return t.evaluate(b) }
+    let key = Node.of(b, depth, true)
+    if cache.get_view(key) is .Some(hit) { return hit }
+
+    let empties = b.count_empty()
+    if empties == 0 { return max_node(t, mut cache, b, depth) }
+    let per_cell = 1.0 / empties.to_f64()
+    let sum: f64 = 0.0
+    for i in 0..4 {
+        for c in 0..4 {
+            if nibble(b.rows[i], c.to_u32()) != 0 { continue }
+            let next = b
+            // A 2 spawns 90% of the time, a 4 the other 10%.
+            next.rows[i] = b.rows[i] | (1u32 << (4 * c.to_u32())).to_u16()
+            sum += 0.9 * per_cell * max_node(t, mut cache, next, depth - 1)
+            next.rows[i] = b.rows[i] | (2u32 << (4 * c.to_u32())).to_u16()
+            sum += 0.1 * per_cell * max_node(t, mut cache, next, depth - 1)
+        }
+    }
+    cache.insert(key, sum)
+    sum
+}
+
+// ── Exports for JavaScript ──────────────────────────────────────────────────────────────────────
+
+/// Builds the tables and returns a handle to the engine, or 0 when out of memory.
+@export("solver_new")
+pub fn c_new() -> u64 {
+    match std.hot.try_box_new<Engine>(Engine.new()) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
+
+@export("solver_adaptive_depth")
+pub fn c_adaptive_depth(board: [u8]) -> i32 { adaptive_depth(Board.from_bytes(board)) }
+
+/// Writes the four direction scores to `scores`. Returns the best direction, -1 when none can
+/// move, or -2 for a bad handle.
+@export("solver_best_move")
+pub fn c_best_move(handle: u64, board: [u8], depth: i32, mut scores: [f64]) -> i32 {
+    let b = Board.from_bytes(board)
+    let found = std.hot.try_with_box_mut<Engine, Best>(handle) { mut e => e.best_move(b, depth) }
+    let .Some(best) = found else { return -2 }
+    for d in 0..4 { scores[d] = best.scores[d] }
+    best.dir
+}

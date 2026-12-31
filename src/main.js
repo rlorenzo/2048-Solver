@@ -562,8 +562,19 @@ function handleWorkerFailure(message, workerType) {
   }
 }
 
+// Trial only: ?engine=blood runs the search on the WebAssembly build of
+// blood/engine.blood. Everyone else keeps the JavaScript engine.
+const useBloodEngine = new URLSearchParams(window.location.search).get("engine") === "blood";
+
+function spawnAIWorker() {
+  // Vite needs each worker URL written out in full to bundle it.
+  return useBloodEngine
+    ? new Worker(new URL("./ai/blood/worker.js", import.meta.url), { type: "module" })
+    : new Worker(new URL("./ai/worker.js", import.meta.url), { type: "module" });
+}
+
 function createWorker(workerType) {
-  const worker = new Worker(new URL("./ai/worker.js", import.meta.url), { type: "module" });
+  const worker = spawnAIWorker();
   worker.addEventListener("message", (e) => {
     const data = e.data;
     const pending = pendingAI.get(data.id);

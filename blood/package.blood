@@ -1,0 +1,9 @@
+/// The 2048 move search, built as a WebAssembly module for src/ai/blood/.
+/// It asks for no host access at all.
+Package {
+    name: "solver_ai"
+    src: "."
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["solver_*"] }
+}
